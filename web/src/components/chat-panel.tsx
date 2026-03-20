@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState } from "react"
+import {
+  lazy,
+  startTransition,
+  Suspense,
+  useDeferredValue,
+  useEffect,
+  useRef,
+  useState,
+} from "react"
 
 import { HttpAgent, type Message } from "@ag-ui/client"
 import {
@@ -9,7 +17,6 @@ import {
   SquareIcon,
   WrenchIcon,
 } from "lucide-react"
-import { Streamdown } from "streamdown"
 
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
@@ -51,6 +58,11 @@ type ChatPanelProps = {
   connectionLabel: string
 }
 
+const MarkdownContent = lazy(async () => {
+  const module = await import("@/components/markdown-content")
+  return { default: module.MarkdownContent }
+})
+
 function getMessageText(message: ChatMessage) {
   const { content } = message
   if (typeof content === "string") {
@@ -70,6 +82,37 @@ function getMessageText(message: ChatMessage) {
       return part.text || part.content || ""
     })
     .join("")
+}
+
+function getPendingApprovals(messages: Message[]) {
+  const handledToolCallIds = new Set(
+    messages
+      .filter(
+        (message): message is Message & { role: "tool"; toolCallId: string } =>
+          message.role === "tool" && typeof message.toolCallId === "string"
+      )
+      .map((message) => message.toolCallId)
+  )
+
+  return messages.flatMap((message) => {
+    if (message.role !== "assistant" || !message.toolCalls?.length) {
+      return []
+    }
+
+    return message.toolCalls
+      .filter(
+        (toolCall) =>
+          toolCall.function?.name === "run_shell_command" &&
+          !handledToolCallIds.has(toolCall.id)
+      )
+      .map(
+        (toolCall): PendingApproval => ({
+          id: toolCall.id,
+          name: toolCall.function?.name || "tool",
+          arguments: toolCall.function?.arguments,
+        })
+      )
+  })
 }
 
 function ToolCalls({
@@ -153,7 +196,7 @@ function MessageBubble({
         className={cn(
           "max-w-[min(44rem,100%)] text-sm leading-7",
           isUser
-            ? "rounded-[1.75rem] bg-muted px-4 py-2 text-foreground"
+            ? "rounded-2xl bg-muted px-3 py-2 text-foreground"
             : "px-0 py-0 text-foreground",
           isTool && "text-muted-foreground",
           isSystem && "text-muted-foreground"
@@ -161,11 +204,13 @@ function MessageBubble({
       >
         {text ? (
           isUser ? (
-            <p className="whitespace-pre-wrap">{text}</p>
+            <Suspense fallback={<p className="whitespace-pre-wrap">{text}</p>}>
+              <MarkdownContent content={text} />
+            </Suspense>
           ) : (
-            <div className="streamdown">
-              <Streamdown>{text}</Streamdown>
-            </div>
+            <Suspense fallback={<div className="whitespace-pre-wrap">{text}</div>}>
+              <MarkdownContent content={text} />
+            </Suspense>
           )
         ) : isLoading ? (
           <div className="flex items-center gap-2 text-muted-foreground">
@@ -210,6 +255,9 @@ export function ChatPanel({
   const [isLoading, setIsLoading] = useState(false)
   const [draft, setDraft] = useState("")
   const bottomRef = useRef<HTMLDivElement | null>(null)
+  const deferredMessages = useDeferredValue(messages)
+  const pendingApprovals = getPendingApprovals(deferredMessages)
+  const pendingApprovalIds = new Set(pendingApprovals.map((toolCall) => toolCall.id))
 
   useEffect(() => {
     const agent = new HttpAgent({
@@ -223,11 +271,15 @@ export function ChatPanel({
     agentRef.current = agent
     const subscription = agent.subscribe({
       onMessagesChanged: ({ messages: nextMessages }) => {
-        setMessages([...nextMessages])
+        startTransition(() => {
+          setMessages([...nextMessages])
+        })
       },
     })
 
-    setMessages([...agent.messages])
+    startTransition(() => {
+      setMessages([...agent.messages])
+    })
 
     return () => {
       subscription.unsubscribe()
@@ -238,37 +290,7 @@ export function ChatPanel({
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" })
-  }, [messages])
-
-  const handledToolCallIds = new Set(
-    messages
-      .filter(
-        (message): message is Message & { role: "tool"; toolCallId: string } =>
-          message.role === "tool" && typeof message.toolCallId === "string"
-      )
-      .map((message) => message.toolCallId)
-  )
-
-  const pendingApprovals = messages.flatMap((message) => {
-    if (message.role !== "assistant" || !message.toolCalls?.length) {
-      return []
-    }
-
-    return message.toolCalls
-      .filter(
-        (toolCall) =>
-          toolCall.function?.name === "run_shell_command" &&
-          !handledToolCallIds.has(toolCall.id)
-      )
-      .map(
-        (toolCall): PendingApproval => ({
-          id: toolCall.id,
-          name: toolCall.function?.name || "tool",
-          arguments: toolCall.function?.arguments,
-        })
-      )
-  })
-  const pendingApprovalIds = new Set(pendingApprovals.map((toolCall) => toolCall.id))
+  }, [deferredMessages])
 
   async function submitMessage(content: string) {
     const trimmed = content.trim()
@@ -285,12 +307,16 @@ export function ChatPanel({
       content: trimmed,
     })
 
-    setMessages([...agent.messages])
+    startTransition(() => {
+      setMessages([...agent.messages])
+    })
     setIsLoading(true)
 
     try {
       await agent.runAgent()
-      setMessages([...agent.messages])
+      startTransition(() => {
+        setMessages([...agent.messages])
+      })
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "Failed to run agent."
@@ -300,7 +326,9 @@ export function ChatPanel({
         role: "system",
         content: `Request failed: ${message}`,
       })
-      setMessages([...agent.messages])
+      startTransition(() => {
+        setMessages([...agent.messages])
+      })
     } finally {
       setIsLoading(false)
     }
@@ -325,7 +353,9 @@ export function ChatPanel({
           },
         },
       })
-      setMessages([...agent.messages])
+      startTransition(() => {
+        setMessages([...agent.messages])
+      })
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "Failed to continue tool approval."
@@ -335,7 +365,9 @@ export function ChatPanel({
         role: "system",
         content: `Request failed: ${message}`,
       })
-      setMessages([...agent.messages])
+      startTransition(() => {
+        setMessages([...agent.messages])
+      })
     } finally {
       setIsLoading(false)
     }
@@ -349,13 +381,13 @@ export function ChatPanel({
       </div>
 
       <ScrollArea className="min-h-0 flex-1">
-        <div className="flex flex-col gap-6 px-4 py-6">
-          {messages.map((message) => (
+        <div className="flex flex-col gap-6 px-4 py-6 [content-visibility:auto]">
+          {deferredMessages.map((message) => (
             <MessageBubble
               key={message.id}
               message={message as ChatMessage}
               isLoading={isLoading}
-              isLastMessage={message.id === messages.at(-1)?.id}
+              isLastMessage={message.id === deferredMessages.at(-1)?.id}
               pendingApprovalIds={pendingApprovalIds}
               onApproval={respondToApproval}
             />
@@ -364,7 +396,7 @@ export function ChatPanel({
         </div>
       </ScrollArea>
 
-      <div className="mx-auto flex w-full flex-col gap-3 pb-4 px-4">
+      <div className="mx-auto flex w-full flex-col gap-3 py-4 px-4">
         <Textarea
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
