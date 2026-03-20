@@ -1,19 +1,64 @@
-import { Button } from "@/components/ui/button"
+import { useEffect, useState } from "react"
+
+import { ChatPanel } from "@/components/chat-panel"
+
+type ConnectionState = "checking" | "online" | "offline"
+const DEFAULT_AGENT_URL = "/api/agent"
+const DEFAULT_AGENT_HEALTH_URL = "/api/healthz"
+
+function connectionLabel(state: ConnectionState) {
+  if (state === "online") {
+    return "Connected"
+  }
+
+  if (state === "offline") {
+    return "Offline"
+  }
+
+  return "Checking"
+}
 
 export function App() {
+  const [threadId] = useState(() => crypto.randomUUID())
+  const [status, setStatus] = useState<ConnectionState>("checking")
+  const agentUrl = import.meta.env.VITE_AGENT_URL || DEFAULT_AGENT_URL
+  const healthcheckUrl =
+    import.meta.env.VITE_AGENT_HEALTH_URL || DEFAULT_AGENT_HEALTH_URL
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function checkHealth() {
+      try {
+        const response = await fetch(healthcheckUrl)
+        if (!cancelled) {
+          setStatus(response.ok ? "online" : "offline")
+        }
+      } catch {
+        if (!cancelled) {
+          setStatus("offline")
+        }
+      }
+    }
+
+    void checkHealth()
+    const intervalId = window.setInterval(() => {
+      void checkHealth()
+    }, 15000)
+
+    return () => {
+      cancelled = true
+      window.clearInterval(intervalId)
+    }
+  }, [healthcheckUrl])
+
   return (
-    <div className="flex min-h-svh p-6">
-      <div className="flex max-w-md min-w-0 flex-col gap-4 text-sm leading-loose">
-        <div>
-          <h1 className="font-medium">Project ready!</h1>
-          <p>You may now add components and start building.</p>
-          <p>We&apos;ve already added the button component for you.</p>
-          <Button className="mt-2">Button</Button>
-        </div>
-        <div className="font-mono text-xs text-muted-foreground">
-          (Press <kbd>d</kbd> to toggle dark mode)
-        </div>
-      </div>
+    <div className="min-h-screen bg-background">
+      <ChatPanel
+        agentUrl={agentUrl}
+        threadId={threadId}
+        connectionLabel={connectionLabel(status)}
+      />
     </div>
   )
 }
