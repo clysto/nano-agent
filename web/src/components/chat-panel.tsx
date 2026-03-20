@@ -28,6 +28,7 @@ type ChatMessage = {
   id: string
   role: string
   content?: string | ContentPart[]
+  toolCallId?: string
   toolCalls?: Array<{
     id: string
     type?: string
@@ -36,6 +37,12 @@ type ChatMessage = {
       arguments?: string
     }
   }>
+}
+
+type PendingApproval = {
+  id: string
+  name: string
+  arguments?: string
 }
 
 type ChatPanelProps = {
@@ -65,7 +72,17 @@ function getMessageText(message: ChatMessage) {
     .join("")
 }
 
-function ToolCalls({ message }: { message: ChatMessage }) {
+function ToolCalls({
+  message,
+  pendingApprovalIds,
+  isLoading,
+  onApproval,
+}: {
+  message: ChatMessage
+  pendingApprovalIds: Set<string>
+  isLoading: boolean
+  onApproval: (toolCallId: string, approved: boolean) => void
+}) {
   if (!message.toolCalls?.length) {
     return null
   }
@@ -83,6 +100,28 @@ function ToolCalls({ message }: { message: ChatMessage }) {
               {toolCall.function.arguments}
             </pre>
           )}
+          {pendingApprovalIds.has(toolCall.id) ? (
+            <div className="mt-1 flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={isLoading}
+                onClick={() => onApproval(toolCall.id, true)}
+              >
+                Approve
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={isLoading}
+                onClick={() => onApproval(toolCall.id, false)}
+              >
+                Deny
+              </Button>
+            </div>
+          ) : null}
         </div>
       ))}
     </div>
@@ -93,10 +132,14 @@ function MessageBubble({
   message,
   isLoading,
   isLastMessage,
+  pendingApprovalIds,
+  onApproval,
 }: {
   message: ChatMessage
   isLoading: boolean
   isLastMessage: boolean
+  pendingApprovalIds: Set<string>
+  onApproval: (toolCallId: string, approved: boolean) => void
 }) {
   const text = getMessageText(message)
   const isUser = message.role === "user"
@@ -144,7 +187,14 @@ function MessageBubble({
             </Button>
           </div>
         ) : null}
-        {!isUser && !isTool && !isSystem && <ToolCalls message={message} />}
+        {!isUser && !isTool && !isSystem && (
+          <ToolCalls
+            message={message}
+            pendingApprovalIds={pendingApprovalIds}
+            isLoading={isLoading}
+            onApproval={onApproval}
+          />
+        )}
       </div>
     </div>
   )
@@ -190,6 +240,36 @@ export function ChatPanel({
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" })
   }, [messages])
 
+  const handledToolCallIds = new Set(
+    messages
+      .filter(
+        (message): message is Message & { role: "tool"; toolCallId: string } =>
+          message.role === "tool" && typeof message.toolCallId === "string"
+      )
+      .map((message) => message.toolCallId)
+  )
+
+  const pendingApprovals = messages.flatMap((message) => {
+    if (message.role !== "assistant" || !message.toolCalls?.length) {
+      return []
+    }
+
+    return message.toolCalls
+      .filter(
+        (toolCall) =>
+          toolCall.function?.name === "run_shell_command" &&
+          !handledToolCallIds.has(toolCall.id)
+      )
+      .map(
+        (toolCall): PendingApproval => ({
+          id: toolCall.id,
+          name: toolCall.function?.name || "tool",
+          arguments: toolCall.function?.arguments,
+        })
+      )
+  })
+  const pendingApprovalIds = new Set(pendingApprovals.map((toolCall) => toolCall.id))
+
   async function submitMessage(content: string) {
     const trimmed = content.trim()
     const agent = agentRef.current
@@ -226,6 +306,41 @@ export function ChatPanel({
     }
   }
 
+  async function respondToApproval(toolCallId: string, approved: boolean) {
+    const agent = agentRef.current
+
+    if (!agent || isLoading) {
+      return
+    }
+
+    setIsLoading(true)
+
+    try {
+      await agent.runAgent({
+        forwardedProps: {
+          deferredToolResults: {
+            approvals: {
+              [toolCallId]: approved,
+            },
+          },
+        },
+      })
+      setMessages([...agent.messages])
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Failed to continue tool approval."
+
+      agent.addMessage({
+        id: crypto.randomUUID(),
+        role: "system",
+        content: `Request failed: ${message}`,
+      })
+      setMessages([...agent.messages])
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
   return (
     <div className="mx-auto flex h-screen max-w-4xl flex-col">
       <div className="flex items-center justify-between py-3 text-sm text-muted-foreground px-4">
@@ -241,6 +356,8 @@ export function ChatPanel({
               message={message as ChatMessage}
               isLoading={isLoading}
               isLastMessage={message.id === messages.at(-1)?.id}
+              pendingApprovalIds={pendingApprovalIds}
+              onApproval={respondToApproval}
             />
           ))}
           <div ref={bottomRef} />
@@ -266,6 +383,11 @@ export function ChatPanel({
               <>
                 <LoaderCircleIcon className="size-3.5 animate-spin" />
                 Running
+              </>
+            ) : pendingApprovals.length ? (
+              <>
+                <WrenchIcon className="size-3.5" />
+                Approval required
               </>
             ) : (
               <>
