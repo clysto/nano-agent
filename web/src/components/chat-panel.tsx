@@ -115,17 +115,7 @@ function getPendingApprovals(messages: Message[]) {
   })
 }
 
-function ToolCalls({
-  message,
-  pendingApprovalIds,
-  isLoading,
-  onApproval,
-}: {
-  message: ChatMessage
-  pendingApprovalIds: Set<string>
-  isLoading: boolean
-  onApproval: (toolCallId: string, approved: boolean) => void
-}) {
+function ToolCalls({ message }: { message: ChatMessage }) {
   if (!message.toolCalls?.length) {
     return null
   }
@@ -143,28 +133,6 @@ function ToolCalls({
               {toolCall.function.arguments}
             </pre>
           )}
-          {pendingApprovalIds.has(toolCall.id) ? (
-            <div className="mt-1 flex items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={isLoading}
-                onClick={() => onApproval(toolCall.id, true)}
-              >
-                Approve
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={isLoading}
-                onClick={() => onApproval(toolCall.id, false)}
-              >
-                Deny
-              </Button>
-            </div>
-          ) : null}
         </div>
       ))}
     </div>
@@ -175,14 +143,10 @@ function MessageBubble({
   message,
   isLoading,
   isLastMessage,
-  pendingApprovalIds,
-  onApproval,
 }: {
   message: ChatMessage
   isLoading: boolean
   isLastMessage: boolean
-  pendingApprovalIds: Set<string>
-  onApproval: (toolCallId: string, approved: boolean) => void
 }) {
   const text = getMessageText(message)
   const isUser = message.role === "user"
@@ -232,14 +196,7 @@ function MessageBubble({
             </Button>
           </div>
         ) : null}
-        {!isUser && !isTool && !isSystem && (
-          <ToolCalls
-            message={message}
-            pendingApprovalIds={pendingApprovalIds}
-            isLoading={isLoading}
-            onApproval={onApproval}
-          />
-        )}
+        {!isUser && !isTool && !isSystem && <ToolCalls message={message} />}
       </div>
     </div>
   )
@@ -257,7 +214,8 @@ export function ChatPanel({
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const deferredMessages = useDeferredValue(messages)
   const pendingApprovals = getPendingApprovals(deferredMessages)
-  const pendingApprovalIds = new Set(pendingApprovals.map((toolCall) => toolCall.id))
+  const hasPendingApproval = pendingApprovals.length > 0
+  const activeApproval = pendingApprovals[0]
 
   useEffect(() => {
     const agent = new HttpAgent({
@@ -296,7 +254,7 @@ export function ChatPanel({
     const trimmed = content.trim()
     const agent = agentRef.current
 
-    if (!trimmed || isLoading || !agent) {
+    if (!trimmed || isLoading || !agent || hasPendingApproval) {
       return
     }
 
@@ -388,8 +346,6 @@ export function ChatPanel({
               message={message as ChatMessage}
               isLoading={isLoading}
               isLastMessage={message.id === deferredMessages.at(-1)?.id}
-              pendingApprovalIds={pendingApprovalIds}
-              onApproval={respondToApproval}
             />
           ))}
           <div ref={bottomRef} />
@@ -397,16 +353,56 @@ export function ChatPanel({
       </ScrollArea>
 
       <div className="mx-auto flex w-full flex-col gap-3 py-4 px-4">
+        {activeApproval ? (
+          <div className="flex items-start justify-between gap-3 rounded-2xl border border-border px-4 py-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 text-sm text-foreground">
+                <WrenchIcon className="size-4 text-muted-foreground" />
+                <span>{activeApproval.name}</span>
+              </div>
+              {activeApproval.arguments ? (
+                <pre className="mt-2 overflow-x-auto text-xs leading-5 break-all whitespace-pre-wrap text-muted-foreground">
+                  {activeApproval.arguments}
+                </pre>
+              ) : null}
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={isLoading}
+                onClick={() => void respondToApproval(activeApproval.id, true)}
+              >
+                Approve
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={isLoading}
+                onClick={() => void respondToApproval(activeApproval.id, false)}
+              >
+                Deny
+              </Button>
+            </div>
+          </div>
+        ) : null}
         <Textarea
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
+            if (event.key === "Enter" && !event.shiftKey && !hasPendingApproval) {
               event.preventDefault()
               void submitMessage(draft)
             }
           }}
-          placeholder="Message the agent…"
+          placeholder={
+            hasPendingApproval
+              ? "Approve or deny the pending tool call to continue…"
+              : "Message the agent…"
+          }
+          disabled={hasPendingApproval}
           className="min-h-20 resize-none px-4 py-4"
         />
         <div className="flex items-center justify-between gap-3">
@@ -416,7 +412,7 @@ export function ChatPanel({
                 <LoaderCircleIcon className="size-3.5 animate-spin" />
                 Running
               </>
-            ) : pendingApprovals.length ? (
+            ) : hasPendingApproval ? (
               <>
                 <WrenchIcon className="size-3.5" />
                 Approval required
@@ -444,7 +440,7 @@ export function ChatPanel({
             )}
             <Button
               type="button"
-              disabled={!draft.trim() || isLoading}
+              disabled={!draft.trim() || isLoading || hasPendingApproval}
               onClick={() => void submitMessage(draft)}
             >
               <ArrowUpIcon data-icon="inline-start" />
