@@ -12,7 +12,7 @@ import {
   LoaderCircleIcon,
   SquareIcon,
   WrenchIcon,
-  SendHorizonalIcon,
+  ArrowUpIcon,
 } from "lucide-react"
 
 import {
@@ -317,12 +317,11 @@ export function ChatPanel({
               )}
               <Button
                 className="rounded-full"
-                variant="ghost"
                 size="icon-lg"
                 disabled={!draft.trim() || isLoading || hasPendingApproval}
                 onClick={() => void submitMessage(draft)}
               >
-                <SendHorizonalIcon />
+                <ArrowUpIcon />
               </Button>
             </div>
           </div>
