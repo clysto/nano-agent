@@ -3,7 +3,6 @@ import { lazy, Suspense } from "react"
 import { CopyIcon, LoaderCircleIcon, WrenchIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { ScrollArea } from "@/components/ui/scroll-area"
 import { cn } from "@/lib/utils"
 
 export type ContentPart =
@@ -98,7 +97,10 @@ export function ChatMessageItem({
 
   return (
     <div
-      className={cn("flex w-full min-w-0", isUser ? "justify-end" : "justify-start")}
+      className={cn(
+        "flex w-full min-w-0",
+        isUser ? "justify-end" : "justify-start"
+      )}
     >
       <div
         className={cn(
@@ -113,22 +115,22 @@ export function ChatMessageItem({
       >
         {text ? (
           isTool ? (
-            <details className="w-full min-w-0 max-w-full rounded-xl border border-border/70 px-3 py-2">
+            <details className="w-full max-w-full rounded-xl border border-border/70 px-3 py-2">
               <summary className="cursor-pointer text-xs font-medium text-muted-foreground select-none">
-                Tool output
+                <span className="ms-2">Tool output</span>
               </summary>
-              <ScrollArea className="mt-3 h-64 w-full rounded-md">
-                <pre className="w-full max-w-full text-xs leading-5 whitespace-pre-wrap break-all text-muted-foreground">
-                  {text}
-                </pre>
-              </ScrollArea>
+              <pre className="w-full max-w-full pt-4 text-xs leading-5 break-all whitespace-pre-wrap text-muted-foreground">
+                {text}
+              </pre>
             </details>
           ) : isUser ? (
             <Suspense fallback={<p className="whitespace-pre-wrap">{text}</p>}>
               <MarkdownContent content={text} />
             </Suspense>
           ) : (
-            <Suspense fallback={<div className="whitespace-pre-wrap">{text}</div>}>
+            <Suspense
+              fallback={<div className="whitespace-pre-wrap">{text}</div>}
+            >
               <MarkdownContent content={text} />
             </Suspense>
           )

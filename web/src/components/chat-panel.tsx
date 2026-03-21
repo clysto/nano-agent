@@ -1,9 +1,24 @@
-import { startTransition, useDeferredValue, useEffect, useRef, useState } from "react"
+import {
+  startTransition,
+  useDeferredValue,
+  useEffect,
+  useRef,
+  useState,
+} from "react"
 
 import { HttpAgent, type Message } from "@ag-ui/client"
-import { ArrowUpIcon, CheckIcon, LoaderCircleIcon, SquareIcon, WrenchIcon } from "lucide-react"
+import {
+  CheckIcon,
+  LoaderCircleIcon,
+  SquareIcon,
+  WrenchIcon,
+  SendHorizonalIcon,
+} from "lucide-react"
 
-import { ChatMessageItem, type ChatMessage } from "@/components/chat-message-item"
+import {
+  ChatMessageItem,
+  type ChatMessage,
+} from "@/components/chat-message-item"
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Textarea } from "@/components/ui/textarea"
@@ -165,7 +180,9 @@ export function ChatPanel({
       })
     } catch (error) {
       const message =
-        error instanceof Error ? error.message : "Failed to continue tool approval."
+        error instanceof Error
+          ? error.message
+          : "Failed to continue tool approval."
 
       agent.addMessage({
         id: crypto.randomUUID(),
@@ -181,8 +198,8 @@ export function ChatPanel({
   }
 
   return (
-    <div className="mx-auto flex h-screen max-w-4xl flex-col">
-      <div className="flex items-center justify-between py-3 text-sm text-muted-foreground px-4">
+    <div className="mx-auto flex h-screen max-w-3xl flex-col">
+      <div className="flex items-center justify-between rounded-b-md border-x-1 border-b-1 px-4 py-3 text-sm text-muted-foreground">
         <span>Nano Agent</span>
         <span>{connectionLabel}</span>
       </div>
@@ -201,9 +218,9 @@ export function ChatPanel({
         </div>
       </ScrollArea>
 
-      <div className="mx-auto flex w-full flex-col gap-3 py-4 px-4">
+      <div className="mx-auto flex w-full flex-col gap-3 pb-4">
         {activeApproval ? (
-          <div className="flex items-start justify-between gap-3 rounded-2xl border border-border px-4 py-3">
+          <div className="flex items-start justify-between gap-3 rounded-xl border border-border px-4 py-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-sm text-foreground">
                 <WrenchIcon className="size-4 text-muted-foreground" />
@@ -237,68 +254,77 @@ export function ChatPanel({
             </div>
           </div>
         ) : null}
-        <Textarea
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || event.key === "Process") {
-              return
-            }
+        <div className="z-99 overflow-hidden rounded-xl border-1 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
+          <Textarea
+            id="draft"
+            className="min-h-20 resize-none rounded-none border-0 bg-transparent p-4 focus-visible:ring-0 dark:bg-transparent dark:disabled:bg-transparent"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.key === "Process") {
+                return
+              }
 
-            if (event.key === "Enter" && !event.shiftKey && !hasPendingApproval) {
-              event.preventDefault()
-              void submitMessage(draft)
+              if (
+                event.key === "Enter" &&
+                !event.shiftKey &&
+                !hasPendingApproval
+              ) {
+                event.preventDefault()
+                void submitMessage(draft)
+              }
+            }}
+            placeholder={
+              hasPendingApproval
+                ? "Approve or deny the pending tool call to continue…"
+                : "Message the agent…"
             }
-          }}
-          placeholder={
-            hasPendingApproval
-              ? "Approve or deny the pending tool call to continue…"
-              : "Message the agent…"
-          }
-          disabled={hasPendingApproval}
-          className="min-h-20 resize-none px-4 py-4"
-        />
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            {isLoading ? (
-              <>
-                <LoaderCircleIcon className="size-3.5 animate-spin" />
-                Running
-              </>
-            ) : hasPendingApproval ? (
-              <>
-                <WrenchIcon className="size-3.5" />
-                Approval required
-              </>
-            ) : (
-              <>
-                <CheckIcon className="size-3.5" />
-                Ready
-              </>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            {isLoading && (
+            disabled={hasPendingApproval}
+          />
+          <div className="flex items-center justify-between px-4 pb-2">
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              {isLoading ? (
+                <>
+                  <LoaderCircleIcon className="size-3.5 animate-spin" />
+                  Running
+                </>
+              ) : hasPendingApproval ? (
+                <>
+                  <WrenchIcon className="size-3.5" />
+                  Approval required
+                </>
+              ) : (
+                <>
+                  <CheckIcon className="size-3.5" />
+                  Ready
+                </>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              {isLoading && (
+                <Button
+                  className="rounded-full"
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    agentRef.current?.abortRun()
+                    setIsLoading(false)
+                  }}
+                >
+                  <SquareIcon data-icon="inline-start" />
+                  Stop
+                </Button>
+              )}
               <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  agentRef.current?.abortRun()
-                  setIsLoading(false)
-                }}
+                className="rounded-full"
+                variant="ghost"
+                size="icon-lg"
+                disabled={!draft.trim() || isLoading || hasPendingApproval}
+                onClick={() => void submitMessage(draft)}
               >
-                <SquareIcon data-icon="inline-start" />
-                Stop
+                <SendHorizonalIcon />
               </Button>
-            )}
-            <Button
-              type="button"
-              disabled={!draft.trim() || isLoading || hasPendingApproval}
-              onClick={() => void submitMessage(draft)}
-            >
-              <ArrowUpIcon data-icon="inline-start" />
-              Send
-            </Button>
+            </div>
           </div>
         </div>
       </div>
