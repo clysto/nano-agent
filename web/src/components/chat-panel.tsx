@@ -155,10 +155,10 @@ function MessageBubble({
   const isAssistant = message.role === "assistant"
 
   return (
-    <div className={cn("flex", isUser ? "justify-end" : "justify-start")}>
+    <div className={cn("flex min-w-0", isUser ? "justify-end" : "justify-start")}>
       <div
         className={cn(
-          "max-w-[min(44rem,100%)] text-sm leading-7",
+          "min-w-0 max-w-[min(44rem,100%)] text-sm leading-7",
           isUser
             ? "rounded-2xl bg-muted px-3 py-2 text-foreground"
             : "px-0 py-0 text-foreground",
@@ -167,7 +167,18 @@ function MessageBubble({
         )}
       >
         {text ? (
-          isUser ? (
+          isTool ? (
+            <details className="min-w-0 max-w-full rounded-xl border border-border/70 px-3 py-2">
+              <summary className="cursor-pointer text-xs font-medium text-muted-foreground select-none">
+                Tool output
+              </summary>
+              <ScrollArea className="mt-3 h-64 w-full rounded-md">
+                <pre className="max-w-full text-xs leading-5 whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-muted-foreground">
+                  {text}
+                </pre>
+              </ScrollArea>
+            </details>
+          ) : isUser ? (
             <Suspense fallback={<p className="whitespace-pre-wrap">{text}</p>}>
               <MarkdownContent content={text} />
             </Suspense>
@@ -392,6 +403,10 @@ export function ChatPanel({
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) {
+              return
+            }
+
             if (event.key === "Enter" && !event.shiftKey && !hasPendingApproval) {
               event.preventDefault()
               void submitMessage(draft)
