@@ -1,50 +1,12 @@
-import {
-  lazy,
-  startTransition,
-  Suspense,
-  useDeferredValue,
-  useEffect,
-  useRef,
-  useState,
-} from "react"
+import { startTransition, useDeferredValue, useEffect, useRef, useState } from "react"
 
 import { HttpAgent, type Message } from "@ag-ui/client"
-import {
-  ArrowUpIcon,
-  CheckIcon,
-  CopyIcon,
-  LoaderCircleIcon,
-  SquareIcon,
-  WrenchIcon,
-} from "lucide-react"
+import { ArrowUpIcon, CheckIcon, LoaderCircleIcon, SquareIcon, WrenchIcon } from "lucide-react"
 
+import { ChatMessageItem, type ChatMessage } from "@/components/chat-message-item"
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Textarea } from "@/components/ui/textarea"
-import { cn } from "@/lib/utils"
-
-type ContentPart =
-  | string
-  | {
-      type?: string
-      text?: string
-      content?: string
-    }
-
-type ChatMessage = {
-  id: string
-  role: string
-  content?: string | ContentPart[]
-  toolCallId?: string
-  toolCalls?: Array<{
-    id: string
-    type?: string
-    function?: {
-      name?: string
-      arguments?: string
-    }
-  }>
-}
 
 type PendingApproval = {
   id: string
@@ -56,32 +18,6 @@ type ChatPanelProps = {
   agentUrl: string
   threadId: string
   connectionLabel: string
-}
-
-const MarkdownContent = lazy(async () => {
-  const module = await import("@/components/markdown-content")
-  return { default: module.MarkdownContent }
-})
-
-function getMessageText(message: ChatMessage) {
-  const { content } = message
-  if (typeof content === "string") {
-    return content
-  }
-
-  if (!Array.isArray(content)) {
-    return ""
-  }
-
-  return content
-    .map((part) => {
-      if (typeof part === "string") {
-        return part
-      }
-
-      return part.text || part.content || ""
-    })
-    .join("")
 }
 
 function getPendingApprovals(messages: Message[]) {
@@ -113,104 +49,6 @@ function getPendingApprovals(messages: Message[]) {
         })
       )
   })
-}
-
-function ToolCalls({ message }: { message: ChatMessage }) {
-  if (!message.toolCalls?.length) {
-    return null
-  }
-
-  return (
-    <div className="mt-3 flex flex-col gap-2 border-l border-border pl-3">
-      {message.toolCalls.map((toolCall) => (
-        <div key={toolCall.id} className="flex flex-col gap-1">
-          <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-            <WrenchIcon className="size-3.5" />
-            {toolCall.function?.name || "tool"}
-          </div>
-          {toolCall.function?.arguments && (
-            <pre className="overflow-x-auto text-xs leading-5 break-all whitespace-pre-wrap text-muted-foreground">
-              {toolCall.function.arguments}
-            </pre>
-          )}
-        </div>
-      ))}
-    </div>
-  )
-}
-
-function MessageBubble({
-  message,
-  isLoading,
-  isLastMessage,
-}: {
-  message: ChatMessage
-  isLoading: boolean
-  isLastMessage: boolean
-}) {
-  const text = getMessageText(message)
-  const isUser = message.role === "user"
-  const isTool = message.role === "tool"
-  const isSystem = message.role === "system"
-  const isAssistant = message.role === "assistant"
-
-  return (
-    <div className={cn("flex min-w-0", isUser ? "justify-end" : "justify-start")}>
-      <div
-        className={cn(
-          "min-w-0 max-w-[min(44rem,100%)] text-sm leading-7",
-          isUser
-            ? "rounded-2xl bg-muted px-3 py-2 text-foreground"
-            : "px-0 py-0 text-foreground",
-          isTool && "text-muted-foreground",
-          isSystem && "text-muted-foreground"
-        )}
-      >
-        {text ? (
-          isTool ? (
-            <details className="min-w-0 max-w-full rounded-xl border border-border/70 px-3 py-2">
-              <summary className="cursor-pointer text-xs font-medium text-muted-foreground select-none">
-                Tool output
-              </summary>
-              <ScrollArea className="mt-3 h-64 w-full rounded-md">
-                <pre className="max-w-full text-xs leading-5 whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-muted-foreground">
-                  {text}
-                </pre>
-              </ScrollArea>
-            </details>
-          ) : isUser ? (
-            <Suspense fallback={<p className="whitespace-pre-wrap">{text}</p>}>
-              <MarkdownContent content={text} />
-            </Suspense>
-          ) : (
-            <Suspense fallback={<div className="whitespace-pre-wrap">{text}</div>}>
-              <MarkdownContent content={text} />
-            </Suspense>
-          )
-        ) : isLoading ? (
-          <div className="flex items-center gap-2 text-muted-foreground">
-            <LoaderCircleIcon className="size-4 animate-spin" />
-            Thinking…
-          </div>
-        ) : null}
-        {isAssistant && text && !(isLoading && isLastMessage) ? (
-          <div className="mt-3">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-7 px-2 text-xs text-muted-foreground"
-              onClick={() => void navigator.clipboard.writeText(text)}
-            >
-              <CopyIcon data-icon="inline-start" />
-              Copy
-            </Button>
-          </div>
-        ) : null}
-        {!isUser && !isTool && !isSystem && <ToolCalls message={message} />}
-      </div>
-    </div>
-  )
 }
 
 export function ChatPanel({
@@ -352,7 +190,7 @@ export function ChatPanel({
       <ScrollArea className="min-h-0 flex-1">
         <div className="flex flex-col gap-6 px-4 py-6 [content-visibility:auto]">
           {deferredMessages.map((message) => (
-            <MessageBubble
+            <ChatMessageItem
               key={message.id}
               message={message as ChatMessage}
               isLoading={isLoading}
@@ -403,7 +241,7 @@ export function ChatPanel({
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || event.keyCode === 229) {
+            if (event.nativeEvent.isComposing || event.key === "Process") {
               return
             }
 
